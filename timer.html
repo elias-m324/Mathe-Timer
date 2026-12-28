@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Timer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+<style>
+  body{
+    margin:0;
+    background:#003300;          /* dunkelgrün außerhalb des Rahmens */
+    color:#fff;
+    font-family:system-ui, sans-serif;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    touch-action:manipulation;   /* kein Zoom beim schnellen Tippen */
+    -webkit-user-select:none;
+    user-select:none;
+  }
+
+  .timer-box{
+    aspect-ratio: 2 / 1;         /* 90° gedreht → breit */
+    width: 400px;
+    border: 30px solid #f5e58a;  /* altes blass-gelb, 5× fett */
+    border-radius: 24px;
+    background:#000;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    position:relative;
+    overflow:hidden;
+  }
+
+  /* Hintergrundbild: füllt nur den schwarzen Bereich */
+  .timer-bg{
+    position:absolute;
+    inset:0;
+    background-position:center;
+    background-size:cover;
+    pointer-events:none;
+  }
+
+  .timer-display{
+    font-family:'Share Tech Mono', monospace;
+    font-weight:700;
+    color:#ffffff;
+    font-size: 6rem;             /* Schrift füllt den Kasten */
+    line-height:1;
+    position:relative;           /* liegt über dem Bild */
+  }
+
+  .controls{
+    margin-top:25px;
+    display:flex;
+    flex-direction:row;
+    flex-wrap:wrap;
+    gap:12px;
+    justify-content:center;
+  }
+
+  button{
+    padding:10px 18px;
+    background:#222;
+    border:2px solid #fff;
+    border-radius:8px;
+    color:#fff;
+    font-weight:600;
+    cursor:pointer;
+  }
+
+  button:hover{
+    background:#333;
+  }
+
+  /* ---------- Geheimes Menü ---------- */
+  .overlay{
+    position:fixed; inset:0;
+    background:rgba(0,0,0,.75);
+    display:flex; align-items:center; justify-content:center;
+    z-index:10;
+  }
+  .overlay[hidden]{ display:none; }
+  #upload{ z-index:20; }
+
+  .panel{
+    width:min(380px, 92vw);
+    max-height:92vh;
+    overflow-y:auto;
+    box-sizing:border-box;
+    padding:20px;
+    border:1px solid #f5e58a;
+    border-radius:12px;
+    font-family:'Share Tech Mono', monospace;
+    background-color:#07140d;
+    background-image:                      /* Millimeterpapier */
+      linear-gradient(rgba(245,229,138,.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(245,229,138,.06) 1px, transparent 1px);
+    background-size:20px 20px;
+  }
+  .panel-head{ display:flex; justify-content:space-between; align-items:center; }
+  .panel h2{ margin:0; font-size:1.2rem; color:#f5e58a; }
+  .panel h3{ margin:0 0 14px; font-size:1rem; color:#f5e58a; }
+  .card{
+    margin-top:16px;
+    padding:16px;
+    background:#0d2217;
+    border-radius:10px;
+  }
+  .panel label{ display:block; margin-bottom:6px; font-size:.9rem; }
+  .panel input[type=file]{ width:100%; margin-bottom:18px; }
+  .panel input[type=range]{ width:100%; accent-color:#f5e58a; margin:0; }
+  .formula{
+    margin:8px 0 0;
+    color:#9fb5a6;
+    font:italic .9rem 'Cambria Math', Cambria, serif;
+  }
+  .tones{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .tone, .tone:hover{ background:var(--c); border-color:transparent; font-size:1.3rem; padding:14px 0; }
+  .tone.active{ border-color:#fff; box-shadow:0 0 0 3px var(--c); }
+  .status{ min-height:1.3em; margin:14px 0 0; font-size:.85rem; overflow-wrap:anywhere; }
+</style>
+</head>
+
+<body>
+
+<div class="timer-box">
+  <div id="bg" class="timer-bg"></div>
+  <div id="timer" class="timer-display">00:00</div>
+</div>
+
+<div class="controls">
+  <button id="plus10">+10s</button>
+  <button id="plus60">+1m</button>
+  <button id="minus10">-10s</button>
+  <button id="minus60">-1m</button>
+  <button id="start">Start</button>
+  <button id="pause">Pause</button>
+  <button id="reset">Reset</button>
+</div>
+
+<div id="menu" class="overlay" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <h2>∑ Einstellungen</h2>
+      <button id="close" aria-label="Menü schließen">×</button>
+    </div>
+
+    <section class="card">
+      <h3>§1 Hintergrundbild</h3>
+      <label for="imageFile">Bild auswählen</label>
+      <input type="file" id="imageFile" accept="image/*">
+      <label for="transparency">Transparenz: <span id="tValue">0</span> %</label>
+      <input type="range" id="transparency" min="0" max="100" value="0">
+      <p class="formula">α = 1 − t / 100</p>
+    </section>
+
+    <section class="card">
+      <h3>§2 Klingelton</h3>
+      <div class="tones">
+        <button class="tone" data-tone="1" style="--c:#1f6feb">1</button>
+        <button class="tone" data-tone="2" style="--c:#c0392b">2</button>
+        <button class="tone" data-tone="3" style="--c:#8e44ad">3</button>
+        <button class="tone" data-tone="4" style="--c:#d97a00">4</button>
+      </div>
+      <p id="status" class="status"></p>
+    </section>
+  </div>
+</div>
+
+<!-- Upload-Fenster für Ton 4 -->
+<div id="upload" class="overlay" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Eigener Ton (4)</h2>
+      <button id="closeUpload" aria-label="Fenster schließen">×</button>
+    </div>
+    <section class="card">
+      <label for="soundFile">MP3 oder Video auswählen</label>
+      <input type="file" id="soundFile" accept=".mp3,audio/mpeg,video/*">
+      <p class="formula">Von Videos ist nur der Ton zu hören.</p>
+      <p id="uploadStatus" class="status"></p>
+    </section>
+  </div>
+</div>
+
+<audio id="alarm" src="alarm.mp3" preload="auto"></audio>
+
+<script>
+  /* =========================================================
+     HIER DEINE KLINGELTÖNE EINTRAGEN
+     Lege die Dateien in denselben Ordner wie diese HTML-Datei
+     und passe die Dateinamen an.
+     ========================================================= */
+  const SOUNDS = {
+    1: "alarm.mp3",    // Standard-Alarm
+    2: "alarm2.mp3",   // <-- HIER deinen 2. Alarm einfügen
+    3: "alarm3.mp3"    // <-- HIER deinen 3. Alarm einfügen
+  };                   // Ton 4 wird im Menü vom Gerät geladen
+
+  let remaining = 0;     // angezeigte Sekunden
+  let msLeft = 0;        // genaue Restzeit
+  let endTime = 0;       // Zielzeitpunkt, solange der Timer läuft
+  let interval = null;
+
+  const $ = id => document.getElementById(id);
+  const timerEl = $("timer");
+  const alarmEl = $("alarm");
+
+  function format(sec){
+    const m = Math.floor(sec/60);
+    const s = sec % 60;
+    return String(m).padStart(2,"0") + ":" + String(s).padStart(2,"0");
+  }
+
+  function render(){
+    remaining = Math.ceil(msLeft / 1000);
+    timerEl.textContent = format(remaining);
+    timerEl.style.color = (remaining < 60 && remaining > 0) ? "#ff3333" : "#ffffff";
+  }
+
+  /* Taktgeber im Web Worker: wird im Hintergrund weniger gebremst */
+  function createTicker(fn){
+    try{
+      const url = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),200)"], {type:"text/javascript"}));
+      const worker = new Worker(url);
+      worker.onmessage = fn;
+      return { stop(){ worker.terminate(); URL.revokeObjectURL(url); } };
+    }catch(e){
+      const id = setInterval(fn, 200);
+      return { stop(){ clearInterval(id); } };
+    }
+  }
+
+  /* Restzeit immer aus der echten Uhrzeit berechnen */
+  function update(){
+    if(!interval) return;
+    msLeft = Math.max(0, endTime - Date.now());
+    render();
+    if(msLeft === 0){
+      pause();
+      alarmEl.currentTime = 0;
+      alarmEl.play().catch(()=>{});
+    }
+  }
+
+  /* Audio beim Start-Klick freischalten (nötig auf Handys) */
+  function unlockAudio(){
+    alarmEl.muted = true;
+    alarmEl.play()
+      .then(()=>{ alarmEl.pause(); alarmEl.currentTime = 0; })
+      .catch(()=>{})
+      .finally(()=>{ alarmEl.muted = false; });
+  }
+
+  function start(){
+    if(interval || msLeft <= 0) return;
+    unlockAudio();
+    endTime = Date.now() + msLeft;
+    interval = createTicker(update);
+  }
+
+  function pause(){
+    if(interval){
+      msLeft = Math.max(0, endTime - Date.now());
+      interval.stop();
+      interval = null;
+      render();
+    }
+  }
+
+  function reset(){
+    pause();
+    msLeft = 0;
+    render();
+  }
+
+  function change(sec){
+    if(interval){
+      endTime += sec * 1000;
+      update();
+    }else{
+      msLeft = Math.max(0, msLeft + sec * 1000);
+      render();
+    }
+  }
+
+  document.addEventListener("visibilitychange", update);
+
+  $("plus10").onclick = ()=>change(10);
+  $("plus60").onclick = ()=>change(60);
+  $("minus10").onclick = ()=>change(-10);
+  $("minus60").onclick = ()=>change(-60);
+  $("start").onclick = start;
+  $("pause").onclick = pause;
+  $("reset").onclick = reset;
+
+  /* ---------- Lokale Speicherung (IndexedDB) ---------- */
+  const db = new Promise((resolve, reject)=>{
+    const req = indexedDB.open("timerDaten", 1);
+    req.onupgradeneeded = ()=> req.result.createObjectStore("data");
+    req.onsuccess = ()=> resolve(req.result);
+    req.onerror = ()=> reject(req.error);
+  });
+
+  async function save(key, value){
+    try{
+      (await db).transaction("data","readwrite").objectStore("data").put(value, key);
+    }catch(e){ $("status").textContent = $("uploadStatus").textContent = "Speichern nicht möglich."; }
+  }
+
+  async function load(key){
+    try{
+      const store = (await db).transaction("data").objectStore("data");
+      return await new Promise(resolve=>{
+        const req = store.get(key);
+        req.onsuccess = ()=> resolve(req.result);
+        req.onerror = ()=> resolve(undefined);
+      });
+    }catch(e){ return undefined; }
+  }
+
+  /* ---------- Bild und Transparenz ---------- */
+  function showImage(blob){
+    $("bg").style.backgroundImage = 'url("' + URL.createObjectURL(blob) + '")';
+  }
+
+  function setTransparency(t){
+    $("bg").style.opacity = 1 - t / 100;
+    $("transparency").value = t;
+    $("tValue").textContent = t;
+  }
+
+  $("imageFile").onchange = e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    showImage(file);
+    save("image", file);
+  };
+
+  $("transparency").oninput = e=>{
+    setTransparency(e.target.value);
+    save("transparency", e.target.value);
+  };
+
+  /* ---------- Klingeltöne ---------- */
+  function stopAlarm(){
+    alarmEl.pause();
+    alarmEl.currentTime = 0;
+  }
+
+  let sound4Name = "";
+
+  function selectTone(n){
+    const src = SOUNDS[n];
+    if(!src){
+      $("status").textContent = "Noch kein eigener Ton gespeichert.";
+      return;
+    }
+    stopAlarm();
+    alarmEl.src = src;          // <audio> spielt auch bei Videos nur den Ton
+    document.querySelectorAll(".tone").forEach(b=>
+      b.classList.toggle("active", b.dataset.tone == n));
+    $("status").textContent = "Ton " + n + " ist aktiv.";
+  }
+
+  function setSound4(file){
+    SOUNDS[4] = URL.createObjectURL(file);
+    sound4Name = file.name || "eigener Ton";
+  }
+
+  function openUpload(){
+    $("uploadStatus").textContent =
+      sound4Name ? "Gespeichert: " + sound4Name : "Noch nichts gespeichert.";
+    $("upload").hidden = false;
+  }
+
+  document.querySelectorAll(".tone").forEach(button=>{
+    button.onclick = ()=>{
+      const n = Number(button.dataset.tone);
+      selectTone(n);
+      if(n === 4) openUpload();
+    };
+  });
+
+  $("soundFile").onchange = e=>{
+    const file = e.target.files[0];
+    e.target.value = "";
+    if(!file) return;
+
+    const isMp3 = file.type === "audio/mpeg" || /\.mp3$/i.test(file.name);
+    if(!isMp3 && !file.type.startsWith("video/")){
+      $("uploadStatus").textContent = "Bitte nur MP3 oder Video wählen.";
+      return;
+    }
+
+    // prüfen, ob der Browser die Datei abspielen kann
+    const probe = new Audio();
+    probe.onloadedmetadata = async ()=>{
+      setSound4(file);
+      selectTone(4);
+      $("uploadStatus").textContent = "Gespeichert: " + file.name;
+      await save("sound4", file);
+    };
+    probe.onerror = ()=>{
+      $("uploadStatus").textContent = "Dieses Format kann der Browser nicht abspielen.";
+    };
+    probe.src = URL.createObjectURL(file);
+  };
+
+  $("closeUpload").onclick = ()=>{ $("upload").hidden = true; };
+
+  /* ---------- Geheime Ecken ---------- */
+  const CORNER = 80;          // Größe der Ecken in Pixeln
+  let topClicks = [];
+  let lastBottom = 0;
+
+  document.addEventListener("pointerdown", e=>{
+    const left   = e.clientX <= CORNER;
+    const right  = e.clientX >= document.documentElement.clientWidth - CORNER;
+    const top    = e.clientY <= CORNER;
+    const bottom = e.clientY >= window.innerHeight - CORNER;
+    const now = Date.now();
+
+    // oben: links → rechts → links innerhalb von 5 Sekunden
+    if($("menu").hidden && top && (left || right)){
+      topClicks.push({ side: left ? "L" : "R", time: now });
+      topClicks = topClicks.slice(-3);
+      if(topClicks.map(c=>c.side).join("") === "LRL" && now - topClicks[0].time <= 5000){
+        topClicks = [];
+        $("menu").hidden = false;
+      }
+    }
+
+    // unten: zweimal innerhalb von 2 Sekunden stoppt den Ton
+    if(bottom && (left || right)){
+      if(now - lastBottom <= 2000){
+        stopAlarm();
+        lastBottom = 0;
+      }else{
+        lastBottom = now;
+      }
+    }
+  });
+
+  $("close").onclick = ()=>{ $("menu").hidden = true; };
+
+  /* ---------- Beim Öffnen: Timer 00:00, Ton 1, Daten laden ---------- */
+  reset();
+  selectTone(1);            // nur beim neuen Öffnen der Seite
+  setTransparency(0);
+  load("image").then(blob=>{ if(blob) showImage(blob); });
+  load("transparency").then(t=>{ if(t !== undefined) setTransparency(t); });
+  load("sound4").then(blob=>{ if(blob) setSound4(blob); });
+</script>
+
+</body>
+</html>
